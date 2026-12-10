@@ -98,7 +98,7 @@ void GutshotProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dryDelay.setDelay ((float) latency);
     dryBuf.setSize (2, samplesPerBlock);
 
-    for (auto* s : { &tiltLo, &tiltHi, &styleEq, &bite, &thumpHp, &lowCut, &highCut, &styleLp, &sub })
+    for (auto* s : { &tiltLo, &tiltHi, &styleEq, &bite, &dcBlock, &lowCut, &highCut, &styleLp, &sub })
     {
         s->init();
         s->last = -12345.0f;
@@ -139,8 +139,9 @@ void GutshotProcessor::updateFilters()
     const float fb = pFb->load() > 0.5f ? 1.0f : 0.0f;
     update (bite, fb, [&] { return ACoefs::makePeakFilter (sr, 1700.0f, 0.9f, Decibels::decibelsToGain (fb * 6.0f)); });
 
-    const float thump = pThump->load();
-    update (thumpHp, thump, [&] { return ACoefs::makeHighPass (sr, 20.0f + thump, 0.707f); });
+    // Fixed 20 Hz DC blocker. Thump no longer moves it: the saturated lows and their
+    // harmonics stay in, and Thump only adds the clean sub on top (see processBlock).
+    update (dcBlock, 20.0f, [&] { return ACoefs::makeHighPass (sr, 20.0f, 0.707f); });
 
     const float low = pLow->load();
     lowCutOn = low > 20.5f;
@@ -232,7 +233,7 @@ void GutshotProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         for (int ch = 0; ch < numCh; ++ch)
         {
             float* x = buffer.getWritePointer (ch);
-            float w = thumpHp.process (ch, x[i]); // also blocks DC from asymmetric curves
+            float w = dcBlock.process (ch, x[i]); // blocks DC from asymmetric curves
             if (lowCutOn)  w = lowCut.process (ch, w);
             if (highCutOn) w = highCut.process (ch, w);
             w = styleLp.process (ch, w);
