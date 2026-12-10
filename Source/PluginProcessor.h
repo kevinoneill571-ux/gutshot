@@ -60,7 +60,7 @@ private:
         float process (int ch, float s) noexcept { return f[(size_t) ch].processSample (s); }
     };
 
-    Stage tiltLo, tiltHi, styleEq, bite, thumpHp, lowCut, highCut, styleLp, sub;
+    Stage tiltLo, tiltHi, styleEq, bite, dcBlock, lowCut, highCut, styleLp, sub;
     bool lowCutOn = false, highCutOn = false;
     int lastStyle = -1;
 
