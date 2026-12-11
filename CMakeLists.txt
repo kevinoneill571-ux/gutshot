@@ -7,6 +7,20 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_subdirectory(JUCE)
 
+# KobDSP: shared header-only DSP (Low Cut / High Cut and the 4x oversampler). Uses -DKOBDSP_DIR=...,
+# else a KobDSP checkout next to this one (../KobDSP), else fetches it from GitHub.
+set(KOBDSP_DIR "" CACHE PATH "Local KobDSP checkout (optional)")
+if(NOT KOBDSP_DIR AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../KobDSP/CMakeLists.txt")
+    set(KOBDSP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../KobDSP")
+endif()
+if(KOBDSP_DIR)
+    add_subdirectory(${KOBDSP_DIR} KobDSP)
+else()
+    include(FetchContent)
+    FetchContent_Declare(KobDSP GIT_REPOSITORY https://github.com/kevinoneill571-ux/KobDSP.git GIT_TAG main GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(KobDSP)
+endif()
+
 juce_add_plugin(Gutshot
     COMPANY_NAME "Gutshot Audio"
     BUNDLE_ID "com.gutshotaudio.gutshot"
@@ -38,6 +52,7 @@ target_link_libraries(Gutshot
     PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp
+        kobdsp::kobdsp
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags

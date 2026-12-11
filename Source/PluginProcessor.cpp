@@ -88,9 +88,11 @@ void GutshotProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sr = sampleRate;
 
+    oversampling.prepare (2, samplesPerBlock);
     oversampling.reset();
-    oversampling.initProcessing ((size_t) samplesPerBlock);
-    const int latency = (int) oversampling.getLatencyInSamples();
+    const int latency = (int) std::ceil (oversampling.latencyInSamples());
+    osPad = jlimit (0, 8, (int) std::lround ((latency - oversampling.latencyInSamples()) * oversampling.factor()));
+    osPadState = {};
     setLatencySamples (latency);
 
     dsp::ProcessSpec spec { sampleRate, (uint32) samplesPerBlock, 2 };
@@ -98,7 +100,11 @@ void GutshotProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dryDelay.setDelay ((float) latency);
     dryBuf.setSize (2, samplesPerBlock);
 
-    for (auto* s : { &tiltLo, &tiltHi, &styleEq, &bite, &dcBlock, &lowCut, &highCut, &styleLp, &sub })
+    for (auto* f : { &lowCut, &highCut })
+        f->prepare (sampleRate, 2);
+    cutsStarted = false;
+
+    for (auto* s : { &tiltLo, &tiltHi, &styleEq, &bite, &dcBlock, &styleLp, &sub })
     {
         s->init();
         s->last = -12345.0f;
@@ -145,11 +151,18 @@ void GutshotProcessor::updateFilters()
 
     const float low = pLow->load();
     lowCutOn = low > 20.5f;
-    update (lowCut, low, [&] { return ACoefs::makeHighPass (sr, low, 0.707f); });
+    lowCutHz = low;
 
     const float high = pHigh->load();
     highCutOn = high < 19900.0f;
-    update (highCut, high, [&] { return ACoefs::makeLowPass (sr, (float) jmin ((double) high, nyqSafe), 0.707f); });
+    highCutHz = high;
+
+    if (! cutsStarted)   // first block: start the cuts at their settings, without a glide
+    {
+        lowCut.reset (lowCutOn, lowCutHz);
+        highCut.reset (highCutOn, highCutHz);
+        cutsStarted = true;
+    }
 }
 
 void GutshotProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
@@ -208,20 +221,31 @@ void GutshotProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     }
 
     // Saturate at 4x to keep aliasing down
-    dsp::AudioBlock<float> block (buffer);
-    auto active = block.getSubsetChannelBlock (0, (size_t) numCh);
-    auto os = oversampling.processSamplesUp (active);
-    const int osN = (int) os.getNumSamples();
+    float* const* os = oversampling.processUp (buffer.getArrayOfReadPointers(), numCh, n);
+    const int osN = n * oversampling.factor();
     for (int i = 0; i < osN; ++i)
     {
         const float gg = gainS.getNextValue();
         for (int ch = 0; ch < numCh; ++ch)
         {
-            float* p = os.getChannelPointer ((size_t) ch);
+            float* p = os[ch];
             p[i] = sat::shape (style, fb, p[i] * gg);
         }
     }
-    oversampling.processSamplesDown (active);
+    if (osPad > 0)   // round the latency up to a whole base-rate sample
+        for (int ch = 0; ch < numCh; ++ch)
+        {
+            auto& z = osPadState[(size_t) ch];
+            float* p = os[ch];
+            for (int i = 0; i < osN; ++i)
+            {
+                const float v = p[i];
+                p[i] = z[0];
+                for (int k = 0; k < osPad - 1; ++k) z[(size_t) k] = z[(size_t) k + 1];
+                z[(size_t) osPad - 1] = v;
+            }
+        }
+    oversampling.processDown (buffer.getArrayOfWritePointers(), numCh, n);
 
     // Post filters + mix
     float op = 0.0f;
@@ -230,12 +254,13 @@ void GutshotProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         const float mix = mixS.getNextValue(), comp = compS.getNextValue();
         const float outG = outS.getNextValue(), th = thumpS.getNextValue();
 
+        lowCut.tick (lowCutOn, lowCutHz);
+        highCut.tick (highCutOn, highCutHz);
         for (int ch = 0; ch < numCh; ++ch)
         {
             float* x = buffer.getWritePointer (ch);
             float w = dcBlock.process (ch, x[i]); // blocks DC from asymmetric curves
-            if (lowCutOn)  w = lowCut.process (ch, w);
-            if (highCutOn) w = highCut.process (ch, w);
+            w = (float) highCut.process (ch, lowCut.process (ch, w));
             w = styleLp.process (ch, w);
 
             const float d = dryBuf.getSample (ch, i);
