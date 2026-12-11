@@ -2,6 +2,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
+#include <kobdsp/CutFilter.h>
+#include <kobdsp/Oversampler.h>
 #include <array>
 
 class GutshotProcessor : public juce::AudioProcessor
@@ -60,12 +62,18 @@ private:
         float process (int ch, float s) noexcept { return f[(size_t) ch].processSample (s); }
     };
 
-    Stage tiltLo, tiltHi, styleEq, bite, dcBlock, lowCut, highCut, styleLp, sub;
-    bool lowCutOn = false, highCutOn = false;
+    Stage tiltLo, tiltHi, styleEq, bite, dcBlock, styleLp, sub;
+    // Low Cut / High Cut: KobDSP's shared 12 dB/oct Butterworth cuts (glide and click-free on/off built in).
+    kobdsp::CutFilter lowCut { kobdsp::CutFilter::Type::lowCut, 2 }, highCut { kobdsp::CutFilter::Type::highCut, 2 };
+    bool lowCutOn = false, highCutOn = false, cutsStarted = false;
+    float lowCutHz = 20.0f, highCutHz = 20000.0f;
     int lastStyle = -1;
 
-    juce::dsp::Oversampling<float> oversampling { 2, 2,
-        juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true };
+    // 4x from KobDSP. Its latency is 71.5 samples, so the oversampled signal is delayed a further
+    // osPad samples (half a sample at the base rate) to make it a whole 72 for the host and Mix.
+    kobdsp::Oversampler<float> oversampling { 2 };
+    int osPad = 0;
+    std::array<std::array<float, 8>, 2> osPadState {};
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None> dryDelay { 8192 };
     juce::AudioBuffer<float> dryBuf;
 

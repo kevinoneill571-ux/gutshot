@@ -2,7 +2,7 @@
 
 ## Layout
 - `Source/Saturation.h` holds the five circuit curves (Tape, Tube, Iron, FET, Diode), FINGERBLAST, the drive law and the auto-gain law. The DSP and the on-screen transfer graph both use it.
-- `Source/PluginProcessor.*` handles parameters and the signal chain. The chain runs in this order: tone tilt, then circuit EQ, then FINGERBLAST bite, then the 4x-oversampled shaper, then a 20 Hz DC blocker, then Low Cut / High Cut, then the circuit roll-off, then Mix (dry is latency-aligned), then Output. Thump adds a clean sub (dry signal low-passed at 110 Hz) on top of the saturated signal; it does not remove the saturated lows.
+- `Source/PluginProcessor.*` handles parameters and the signal chain. The chain runs in this order: tone tilt, then circuit EQ, then FINGERBLAST bite, then the 4x-oversampled shaper (72 samples latency), then a 20 Hz DC blocker, then Low Cut / High Cut (12 dB/oct, gliding and click-free),  then the circuit roll-off, then Mix (dry is latency-aligned), then Output. The oversampler and the Low Cut / High Cut come from the shared [KobDSP](https://github.com/kevinoneill571-ux/KobDSP) library. Thump adds a clean sub (dry signal low-passed at 110 Hz) on top of the saturated signal; it does not remove the saturated lows.
 - `Source/PluginEditor.*` draws the UI to match the prototype. The bottom knobs show a value pop-up while you drag.
 - `Tests/RenderTest.cpp` is an offline smoke test that loads the built VST3 and renders every circuit.
 
